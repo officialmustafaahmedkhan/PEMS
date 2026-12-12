@@ -61,7 +61,10 @@ def export_project_report_excel(report: dict) -> bytes:
         row += 1
     row += 1
     for ev in report.get("evaluations", []):
-        ws.cell(row=row, column=1, value=f"Evaluator: {ev.get('evaluator_name','')}").font = Font(bold=True, color="0B2545")
+        label = f"Evaluator: {ev.get('evaluator_name','')}"
+        if ev.get("student_name"):
+            label = f"Student: {ev.get('student_name')} | " + label
+        ws.cell(row=row, column=1, value=label).font = Font(bold=True, color="0B2545")
         ws.cell(row=row, column=4, value=f"Status: {ev.get('status','')}")
         row += 1
         headers = ["Criterion", "Rating", "Awarded", "Maximum", "Comments"]

@@ -107,6 +107,7 @@ class Evaluation(Base):
     id = Column(Integer, primary_key=True)
     project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
     evaluator_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=True, index=True)
     total_score = Column(Float, default=0.0, nullable=False)
     overall_comments = Column(Text, nullable=True)
     strengths = Column(Text, nullable=True)
@@ -119,9 +120,10 @@ class Evaluation(Base):
 
     project = relationship("Project", back_populates="evaluations")
     evaluator = relationship("User", back_populates="evaluations")
+    student = relationship("Student")
     scores = relationship("EvaluationScore", back_populates="evaluation", cascade="all, delete-orphan")
 
-    __table_args__ = (UniqueConstraint("project_id", "evaluator_id", name="uq_project_evaluator_eval"),)
+    __table_args__ = (UniqueConstraint("project_id", "evaluator_id", "student_id", name="uq_project_evaluator_student_eval"),)
 
 class EvaluationScore(Base):
     __tablename__ = "evaluation_scores"

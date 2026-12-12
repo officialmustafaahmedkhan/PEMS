@@ -17,6 +17,7 @@ def get_project_report(project_id: int, method: str = "Simple Average") -> dict:
                 joinedload(Project.course),
                 joinedload(Project.student_links).joinedload(ProjectStudent.student),
                 joinedload(Project.evaluations).joinedload(Evaluation.evaluator),
+                joinedload(Project.evaluations).joinedload(Evaluation.student),
                 joinedload(Project.evaluations).joinedload(Evaluation.scores),
                 joinedload(Project.assignments),
             ).where(Project.id == project_id)
@@ -24,9 +25,10 @@ def get_project_report(project_id: int, method: str = "Simple Average") -> dict:
         if not project:
             raise ValueError("Project not found.")
         evals = []
-        for ev in sorted(project.evaluations, key=lambda x: (x.evaluator.full_name or "")):
+        for ev in sorted(project.evaluations, key=lambda x: ((x.student.student_name if x.student else ""), x.evaluator.full_name or "")):
             scores = sorted(ev.scores, key=lambda s: s.id)
             evals.append({
+                "student_name": ev.student.student_name if ev.student else "(Group/Legacy)",
                 "evaluator_name": ev.evaluator.full_name,
                 "evaluator_email": ev.evaluator.email,
                 "status": ev.status,

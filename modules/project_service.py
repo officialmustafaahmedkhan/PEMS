@@ -181,31 +181,38 @@ def import_projects_from_excel(file_bytes: bytes, actor_user_id: int) -> dict:
     df = pd.read_excel(BytesIO(file_bytes))
     col_map = {}
     for c in df.columns:
-        k = str(c).strip().lower()
-        if k in ("project title", "project_title", "title"):
+        k = str(c).strip().lower().replace("-", " ").replace("_", " ")
+        k = " ".join(k.split())
+        if k in ("project title", "title", "project name", "name"):
             col_map[c] = "project_title"
-        elif k in ("course code", "course_code"):
+        elif k in ("course code", "code", "course", "course no", "course number"):
             col_map[c] = "course_code"
-        elif k in ("semester",):
+        elif k in ("semester", "sem"):
             col_map[c] = "semester"
-        elif k in ("academic year", "academic_year", "year"):
+        elif k in ("academic year", "year", "session", "academic session"):
             col_map[c] = "academic_year"
-        elif k in ("group number", "group_number", "group"):
+        elif k in ("group number", "group", "group no", "group id"):
             col_map[c] = "group_number"
-        elif k in ("student registration numbers", "student_registration_numbers", "registration numbers", "students", "student_registrations"):
+        elif k in ("student registration numbers", "registration numbers", "students", "student registrations", "registration no", "reg no", "student reg no", "student registration no", "roll no", "roll numbers"):
             col_map[c] = "student_registration_numbers"
-        elif k in ("project description", "project_description", "description"):
+        elif k in ("project description", "description", "details"):
             col_map[c] = "project_description"
-        elif k in ("project category", "project_category", "category"):
+        elif k in ("project category", "category", "type"):
             col_map[c] = "project_category"
-        elif k in ("submission date", "submission_date"):
+        elif k in ("submission date", "date", "due date"):
             col_map[c] = "submission_date"
-        elif k in ("evaluator emails", "evaluator_emails", "evaluators"):
+        elif k in ("evaluator emails", "evaluators", "evaluator email", "evaluator", "assigned evaluators"):
             col_map[c] = "evaluator_emails"
     df = df.rename(columns=col_map)
-    required = {"project_title", "course_code", "semester", "academic_year"}
+    required = {"project_title", "course_code"}
     if not required.issubset(set(df.columns)):
-        raise ValueError("Excel must contain columns: Project Title, Course Code, Semester, Academic Year. Optional: Group Number, Student Registration Numbers, Project Description, Project Category, Submission Date, Evaluator Emails.")
+        found = [str(c).strip() for c in df.columns]
+        missing = sorted(required - set(df.columns))
+        raise ValueError(
+            "Excel must contain at least: Project Title, Course Code. "
+            f"Missing: {', '.join(missing)}. Detected columns: {', '.join(found)}. "
+            "Optional: Semester, Academic Year, Group Number, Student Registration Numbers, Project Description, Project Category, Submission Date, Evaluator Emails."
+        )
     df = df.fillna("")
 
     created = 0
@@ -219,17 +226,35 @@ def import_projects_from_excel(file_bytes: bytes, actor_user_id: int) -> dict:
             year = str(row.get("academic_year", "")).strip()
             if not title and not code:
                 continue
-            if not title or not code or not semester or not year:
-                skipped.append(f"Row {rownum}: missing required fields (title/course code/semester/academic year).")
+            if not title or not code:
+                skipped.append(f"Row {rownum}: missing required fields (Project Title / Course Code).")
                 continue
-            course = db.execute(select(Course).where(
-                func.upper(Course.course_code) == code,
-                Course.semester == semester,
-                Course.academic_year == year
-            )).scalar_one_or_none()
+
+            course = None
+            if semester and year:
+                course = db.execute(select(Course).where(
+                    func.upper(Course.course_code) == code,
+                    func.lower(Course.semester) == semester.lower(),
+                    func.lower(Course.academic_year) == year.lower()
+                )).scalar_one_or_none()
             if not course:
-                skipped.append(f"Row {rownum}: course not found for {code} / {semester} / {year}.")
-                continue
+                matches = db.execute(select(Course).where(func.upper(Course.course_code) == code)).scalars().all()
+                if len(matches) == 1:
+                    course = matches[0]
+                elif len(matches) > 1 and (not semester or not year):
+                    skipped.append(f"Row {rownum}: multiple courses found for {code}. Provide Semester and Academic Year. Available: " +
+                                   "; ".join([f"{c.course_code} ({c.semester} {c.academic_year})" for c in matches]))
+                    continue
+                elif not matches:
+                    available = db.execute(select(Course)).scalars().all()
+                    skipped.append(f"Row {rownum}: course not found for {code}. Available courses: " +
+                                   "; ".join([f"{c.course_code} ({c.semester} {c.academic_year})" for c in available]))
+                    continue
+                else:
+                    available = db.execute(select(Course)).scalars().all()
+                    skipped.append(f"Row {rownum}: course not found for {code} / {semester} / {year}. Available courses: " +
+                                   "; ".join([f"{c.course_code} ({c.semester} {c.academic_year})" for c in available]))
+                    continue
 
             # parse date
             sub_date = None

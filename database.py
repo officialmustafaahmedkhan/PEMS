@@ -58,3 +58,44 @@ def _run_safe_migrations():
             col_names = {c[1] for c in cols}
             if "updated_at" not in col_names:
                 conn.execute(text("ALTER TABLE evaluations ADD COLUMN updated_at DATETIME"))
+
+    # Migrate evaluations to support per-student (individual member) evaluation.
+    with engine.connect() as conn:
+        cols = conn.execute(text("PRAGMA table_info(evaluations)")).fetchall()
+        col_names = {c[1] for c in cols} if cols else set()
+    if cols and "student_id" not in col_names:
+        with engine.begin() as conn:
+            conn.execute(text("PRAGMA foreign_keys=OFF"))
+            conn.execute(text("ALTER TABLE evaluations RENAME TO evaluations_old"))
+            conn.execute(text("""
+                CREATE TABLE evaluations (
+                    id INTEGER PRIMARY KEY,
+                    project_id INTEGER NOT NULL,
+                    evaluator_id INTEGER NOT NULL,
+                    student_id INTEGER,
+                    total_score FLOAT NOT NULL DEFAULT 0,
+                    overall_comments TEXT,
+                    strengths TEXT,
+                    areas_for_improvement TEXT,
+                    recommendations TEXT,
+                    status VARCHAR(20) NOT NULL DEFAULT 'Draft',
+                    submitted_at DATETIME,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL,
+                    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+                    FOREIGN KEY(evaluator_id) REFERENCES users(id) ON DELETE CASCADE,
+                    FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE,
+                    CONSTRAINT uq_project_evaluator_student_eval UNIQUE (project_id, evaluator_id, student_id)
+                )
+            """))
+            conn.execute(text("""
+                INSERT INTO evaluations (id, project_id, evaluator_id, student_id, total_score, overall_comments, strengths, areas_for_improvement, recommendations, status, submitted_at, created_at, updated_at)
+                SELECT id, project_id, evaluator_id, NULL, total_score, overall_comments, strengths, areas_for_improvement, recommendations, status, submitted_at, created_at, updated_at
+                FROM evaluations_old
+            """))
+            conn.execute(text("DROP TABLE evaluations_old"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_evaluations_project_id ON evaluations(project_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_evaluations_evaluator_id ON evaluations(evaluator_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_evaluations_student_id ON evaluations(student_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_eval_project_status ON evaluations(project_id, status)"))
+            conn.execute(text("PRAGMA foreign_keys=ON"))

@@ -81,7 +81,10 @@ def export_project_report_pdf(report: dict) -> bytes:
     story.append(Spacer(1, 0.15*inch))
 
     for ev in report.get("evaluations", []):
-        story.append(Paragraph(f"Evaluator: {ev.get('evaluator_name','')} ({ev.get('status','')})", styles["Section"]))
+        who = ev.get('evaluator_name','')
+        student = ev.get('student_name')
+        label = f"Student: {student} | Evaluator: {who} ({ev.get('status','')})" if student else f"Evaluator: {who} ({ev.get('status','')})"
+        story.append(Paragraph(label, styles["Section"]))
         data = [["Criterion", "Rating", "Awarded", "Max", "Comments"]]
         for s in ev.get("scores", []):
             data.append([s["criterion_name"], s["selected_rating"], f"{s['awarded_points']:.2f}", f"{s['maximum_points']:.2f}", s.get("comments") or ""])

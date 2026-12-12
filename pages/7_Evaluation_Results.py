@@ -28,7 +28,7 @@ with get_db() as db:
         ).order_by(Project.created_at.desc())
     ).unique().scalars().all()
     evaluations = db.execute(
-        select(Evaluation).options(joinedload(Evaluation.evaluator), joinedload(Evaluation.project).joinedload(Project.course))
+        select(Evaluation).options(joinedload(Evaluation.evaluator), joinedload(Evaluation.student), joinedload(Evaluation.project).joinedload(Project.course))
         .order_by(Evaluation.updated_at.desc())
     ).unique().scalars().all()
 
@@ -88,6 +88,7 @@ for ev in evaluations:
         "Evaluation ID": ev.id,
         "Project": p.project_title if p else "",
         "Course": course_label,
+        "Student": (ev.student.student_name if getattr(ev, "student", None) else "(Group/Legacy)"),
         "Evaluator": ev.evaluator.full_name if ev.evaluator else "",
         "Status": ev.status,
         "Score / 35": f"{float(ev.total_score):.2f}",

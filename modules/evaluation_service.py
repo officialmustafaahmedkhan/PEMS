@@ -31,23 +31,27 @@ def get_criteria_rows(criteria):
         for c in criteria
     ]
 
-def get_or_create_evaluation(db, project_id: int, evaluator_id: int):
-    ev = db.execute(
-        select(Evaluation).where(Evaluation.project_id == project_id, Evaluation.evaluator_id == evaluator_id)
-    ).scalar_one_or_none()
+def get_or_create_evaluation(db, project_id: int, evaluator_id: int, student_id: int = None):
+    q = select(Evaluation).where(
+        Evaluation.project_id == project_id,
+        Evaluation.evaluator_id == evaluator_id,
+        Evaluation.student_id == student_id if student_id is not None else Evaluation.student_id.is_(None),
+    )
+    ev = db.execute(q).scalar_one_or_none()
     if ev:
         return ev, False
-    ev = Evaluation(project_id=project_id, evaluator_id=evaluator_id, status="Draft", total_score=0.0)
+    ev = Evaluation(project_id=project_id, evaluator_id=evaluator_id, student_id=student_id, status="Draft", total_score=0.0)
     db.add(ev)
     db.flush()
     return ev, True
 
-def get_evaluation_for_evaluator(db, project_id: int, evaluator_id: int):
-    return db.execute(
-        select(Evaluation)
-        .options(joinedload(Evaluation.scores))
-        .where(Evaluation.project_id == project_id, Evaluation.evaluator_id == evaluator_id)
-    ).unique().scalar_one_or_none()
+def get_evaluation_for_evaluator(db, project_id: int, evaluator_id: int, student_id: int = None):
+    q = select(Evaluation).options(joinedload(Evaluation.scores)).where(
+        Evaluation.project_id == project_id,
+        Evaluation.evaluator_id == evaluator_id,
+        Evaluation.student_id == student_id if student_id is not None else Evaluation.student_id.is_(None),
+    )
+    return db.execute(q).unique().scalar_one_or_none()
 
 def can_evaluator_access_project(db, project_id: int, evaluator_id: int) -> bool:
     assignment = db.execute(
@@ -79,18 +83,23 @@ def _upsert_scores(db, evaluation: Evaluation, score_rows: list[dict]):
         if cid not in incoming_ids:
             db.delete(s)
 
-def save_draft(project_id: int, evaluator_id: int, ratings_by_criterion_id: dict, comments_by_criterion_id: dict, feedback: dict, actor_user_id: int):
+def save_draft(project_id: int, evaluator_id: int, ratings_by_criterion_id: dict, comments_by_criterion_id: dict, feedback: dict, actor_user_id: int, student_id: int = None):
     with get_db() as db:
         if not can_evaluator_access_project(db, project_id, evaluator_id):
             raise PermissionError("You are not assigned to this project.")
         project = db.get(Project, project_id)
         if not project:
             raise ValueError("Project not found.")
+        if student_id is not None:
+            from models import ProjectStudent
+            link = db.execute(select(ProjectStudent).where(ProjectStudent.project_id == project_id, ProjectStudent.student_id == student_id)).scalar_one_or_none()
+            if not link:
+                raise ValueError("Selected student is not part of this project.")
         criteria = get_active_criteria_for_course(db, project.course_id)
         if not criteria:
             raise ValueError("No active evaluation criteria configured for this course.")
         criteria_rows = get_criteria_rows(criteria)
-        ev, _ = get_or_create_evaluation(db, project_id, evaluator_id)
+        ev, _ = get_or_create_evaluation(db, project_id, evaluator_id, student_id=student_id)
         if ev.status == "Submitted":
             raise ValueError("Submitted evaluations are locked and cannot be edited.")
         # For draft, allow partial ratings; compute total only for rated ones.
@@ -119,16 +128,21 @@ def save_draft(project_id: int, evaluator_id: int, ratings_by_criterion_id: dict
         ev.status = "Draft"
         ev.updated_at = datetime.utcnow()
         log_action(db, user_id=actor_user_id, action="save_draft", entity_type="evaluation", entity_id=ev.id,
-                   details=f"Draft saved for project {project_id} by evaluator {evaluator_id}")
+                   details=f"Draft saved for project {project_id} by evaluator {evaluator_id} student {student_id}")
         return ev.id
 
-def submit_evaluation(project_id: int, evaluator_id: int, ratings_by_criterion_id: dict, comments_by_criterion_id: dict, feedback: dict, actor_user_id: int):
+def submit_evaluation(project_id: int, evaluator_id: int, ratings_by_criterion_id: dict, comments_by_criterion_id: dict, feedback: dict, actor_user_id: int, student_id: int = None):
     with get_db() as db:
         if not can_evaluator_access_project(db, project_id, evaluator_id):
             raise PermissionError("You are not assigned to this project.")
         project = db.get(Project, project_id)
         if not project:
             raise ValueError("Project not found.")
+        if student_id is not None:
+            from models import ProjectStudent
+            link = db.execute(select(ProjectStudent).where(ProjectStudent.project_id == project_id, ProjectStudent.student_id == student_id)).scalar_one_or_none()
+            if not link:
+                raise ValueError("Selected student is not part of this project.")
         criteria = get_active_criteria_for_course(db, project.course_id)
         if not criteria:
             raise ValueError("No active evaluation criteria configured for this course.")
@@ -136,7 +150,7 @@ def submit_evaluation(project_id: int, evaluator_id: int, ratings_by_criterion_i
         errors = validate_submission_payload(criteria_rows, ratings_by_criterion_id)
         if errors:
             raise ValueError("Cannot submit evaluation:\n- " + "\n- ".join(errors))
-        ev, _ = get_or_create_evaluation(db, project_id, evaluator_id)
+        ev, _ = get_or_create_evaluation(db, project_id, evaluator_id, student_id=student_id)
         if ev.status == "Submitted":
             raise ValueError("This evaluation has already been submitted and is locked.")
         score_rows = build_score_rows(criteria_rows, ratings_by_criterion_id, comments_by_criterion_id)
@@ -161,7 +175,7 @@ def submit_evaluation(project_id: int, evaluator_id: int, ratings_by_criterion_i
         ev.submitted_at = datetime.utcnow()
         ev.updated_at = datetime.utcnow()
         log_action(db, user_id=actor_user_id, action="submit_evaluation", entity_type="evaluation", entity_id=ev.id,
-                   details=f"Evaluation submitted for project {project_id} by evaluator {evaluator_id}, score={total}/{max_total}")
+                   details=f"Evaluation submitted for project {project_id} by evaluator {evaluator_id} student {student_id}, score={total}/{max_total}")
         return ev.id, total
 
 def reopen_evaluation(evaluation_id: int, actor_user_id: int, reason: str = ""):
