@@ -1,0 +1,12 @@
+﻿.venv/
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
+database/evaluation_system.db
+database/*.db
+database/*.db-wal
+database/*.db-shm
+database/uploads/
+database/backup/
+*.sqlite3
+.env
