@@ -1,5 +1,5 @@
-/* Global */
-.block-container { padding-top: 1.5rem; padding-bottom: 2rem; max-width: 1400px; }
+﻿/* Global */
+.block-container { padding-top: 1.2rem; padding-bottom: 2rem; max-width: 1400px; }
 [data-testid="stSidebar"] { background: linear-gradient(180deg, #0B2545 0%, #13315C 100%); }
 [data-testid="stSidebar"] * { color: #E6EEF7 !important; }
 [data-testid="stSidebar"] .stButton>button {
@@ -7,12 +7,12 @@
 }
 [data-testid="stSidebar"] .stButton>button:hover { background: #115E59; }
 
-.app-title { font-size: 1.9rem; font-weight: 700; color: #0B2545; margin-bottom: 0.1rem; }
+.app-title { font-size: 1.9rem; font-weight: 700; color: #0B2545; margin-bottom: 0.1rem; line-height: 1.2; }
 .app-subtitle { font-size: 0.98rem; color: #475569; margin-bottom: 1rem; }
 
 .kpi-card {
     background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 14px; padding: 1rem 1.1rem;
-    box-shadow: 0 1px 2px rgba(15,23,42,0.04); min-height: 96px;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.04); min-height: 96px; margin-bottom: 0.5rem;
 }
 .kpi-label { font-size: 0.82rem; color: #64748B; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
 .kpi-value { font-size: 1.8rem; font-weight: 700; color: #0B2545; margin-top: 0.25rem; }
@@ -40,3 +40,43 @@
 
 /* tighten dataframes */
 [data-testid="stDataFrame"] { border: 1px solid #E2E8F0; border-radius: 8px; }
+[data-testid="stDataFrame"], [data-testid="stTable"] { overflow-x: auto; }
+
+/* Responsive/mobile */
+@media (max-width: 900px) {
+  .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 1rem; max-width: 100%; }
+  .app-title { font-size: 1.5rem; }
+  .kpi-value { font-size: 1.5rem; }
+}
+
+@media (max-width: 768px) {
+  .block-container { padding-left: 0.75rem; padding-right: 0.75rem; }
+  .app-title { font-size: 1.35rem; }
+  .app-subtitle { font-size: 0.9rem; }
+  .kpi-card { min-height: 72px; padding: 0.8rem; }
+  .kpi-value { font-size: 1.35rem; }
+  .score-banner .big { font-size: 1.2rem; }
+  /* Wrap columns but keep them usable; avoids breaking matrix completely */
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: 0.5rem; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    min-width: 140px !important;
+    flex: 1 1 140px !important;
+  }
+  .stButton > button, .stDownloadButton > button { width: 100%; min-height: 2.75rem; }
+  [data-testid="stDataFrame"] { overflow-x: auto; display: block; }
+  .sidebar-user { padding: 0.7rem; }
+  /* Make form controls easier to tap */
+  .stSelectbox, .stTextInput, .stTextArea, .stNumberInput { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  .app-title { font-size: 1.2rem; }
+  .kpi-label { font-size: 0.74rem; }
+  .kpi-value { font-size: 1.2rem; }
+  [data-testid="stHorizontalBlock"] { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    min-width: 120px !important;
+    flex: 1 1 120px !important;
+  }
+}
+
