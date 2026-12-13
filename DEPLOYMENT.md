@@ -111,6 +111,7 @@ raw traceback.
 | `could not translate host name` | Host is wrong, or a copy-paste added spaces/newline | Re-copy the host from the provider dashboard |
 | `password authentication failed` | Wrong password, or `@` not URL-encoded (`%40`) | Re-copy the password and encode special characters |
 | `SSL connection is required` | Missing `?sslmode=require` on Neon/Supabase | Append `?sslmode=require` to the URL |
+| `table "users" already exists` | Two instances started at once (common during redeploy) | App now retries automatically; if it repeats, just reboot again |
 
 After editing secrets, always **Save** and **Reboot** the app. To confirm the backend, open
 **Settings / Audit** — it should say **PostgreSQL (external, persistent)**.
