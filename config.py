@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE_DIR = BASE_DIR / "database"
@@ -34,6 +35,50 @@ def get_database_url() -> str:
             url = "postgresql+psycopg2://" + url[len("postgresql://"):]
         return url
     return f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
+
+_PLACEHOLDER_HOSTS = {
+    "real_host", "real-host", "host", "your_host", "your-host",
+    "db_host", "db-host", "hostname", "example.com", "yourdomain.com",
+}
+_PLACEHOLDER_USERS = {"user", "username", "your_user", "your_username"}
+_PLACEHOLDER_PASSWORDS = {"password", "your_password", "pass", "changeme"}
+_PLACEHOLDER_DBS = {"dbname", "db_name", "database", "your_database"}
+
+
+def database_url_issue(url: str = None) -> str:
+    """Return a friendly description of an unusable DATABASE_URL, or None if it looks fine."""
+    url = url or get_database_url()
+    if url.startswith("sqlite"):
+        return None
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return "DATABASE_URL is not a valid connection string."
+
+    host = (parsed.hostname or "").lower()
+    user = unquote(parsed.username or "").lower()
+    password = unquote(parsed.password or "").lower()
+    dbname = (parsed.path or "").lstrip("/").lower()
+
+    if host in _PLACEHOLDER_HOSTS or not host:
+        return (
+            f'DATABASE_URL still uses the placeholder host "{host or "none"}". '
+            "Replace it with the real host from your Neon/Supabase connection string."
+        )
+    if user in _PLACEHOLDER_USERS:
+        return (
+            f'DATABASE_URL still uses the placeholder username "{user}". '
+            "Replace it with the real database user."
+        )
+    if password in _PLACEHOLDER_PASSWORDS or not password:
+        return "DATABASE_URL has a placeholder or missing password. Paste the real database password."
+    if dbname in _PLACEHOLDER_DBS:
+        return (
+            f'DATABASE_URL still uses the placeholder database name "{dbname}". '
+            "Replace it with the real database name."
+        )
+    return None
+
 
 APP_NAME = "Academic Project Evaluation Management System"
 INSTITUTION_NAME = _get_secret("INSTITUTION_NAME", "Academic Institution")

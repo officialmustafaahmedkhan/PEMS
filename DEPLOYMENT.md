@@ -73,6 +73,27 @@ if the data must persist.
 
 ---
 
+## Troubleshooting: "Database connection failed"
+
+The app now detects the most common secrets mistakes and shows a readable error page instead of a
+raw traceback.
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `placeholder host "REAL_HOST"` | You pasted the example line without editing it | Replace `USER`, `PASSWORD`, `HOST`, `DBNAME` with real values |
+| `placeholder username` / `placeholder password` | Secrets still contain `USER` / `PASSWORD` | Paste the real credentials from your DB provider |
+| `could not translate host name` | Host is wrong, or a copy-paste added spaces/newline | Re-copy the host from the provider dashboard |
+| `password authentication failed` | Wrong password, or `@` not URL-encoded (`%40`) | Re-copy the password and encode special characters |
+| `SSL connection is required` | Missing `?sslmode=require` on Neon/Supabase | Append `?sslmode=require` to the URL |
+
+After editing secrets, always **Save** and **Reboot** the app. To confirm the backend, open
+**Settings / Audit** — it should say **PostgreSQL (external, persistent)**.
+
+If the error page is not visible, check **Manage app → Logs** in Streamlit Cloud for the same
+message.
+
+---
+
 ## Private GitHub repository
 
 If the GitHub repo is private, Streamlit Cloud must be authorized to read it:

@@ -42,8 +42,49 @@ def get_db():
 def init_db():
     # Import models so metadata is populated
     import models  # noqa: F401
-    Base.metadata.create_all(bind=engine)
-    _run_safe_migrations()
+    try:
+        Base.metadata.create_all(bind=engine)
+        _run_safe_migrations()
+    except Exception as exc:  # pragma: no cover - depends on external database
+        _report_db_failure(exc)
+
+
+def _report_db_failure(exc):
+    """Show an actionable message instead of a raw traceback when the DB is unreachable."""
+    from config import database_url_issue
+
+    issue = database_url_issue()
+    raw = str(getattr(exc, "orig", exc)).strip().splitlines()[0][:300]
+
+    lines = []
+    if issue:
+        lines.append(f"**{issue}**")
+    else:
+        lines.append("The app could not connect to the database configured in `DATABASE_URL`.")
+    lines.append(f"\nDetails: `{raw}`")
+    lines.append(
+        "\n**How to fix**\n"
+        "1. Open Streamlit Cloud -> your app -> **Settings** -> **Secrets**.\n"
+        "2. Paste a real connection string, e.g. "
+        "`DATABASE_URL = \"postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require\"` "
+        "with your own values (URL-encode `@` in the password as `%40`).\n"
+        "3. Leave `DATABASE_URL` out entirely to fall back to local SQLite "
+        "(data on Streamlit Cloud will be lost on restart).\n"
+        "4. **Save**, then **Reboot** the app."
+    )
+
+    message = "\n".join(lines)
+    try:
+        import streamlit as st
+
+        st.set_page_config(page_title="PEMS - Database error", page_icon="⚠️")
+        st.error("Database connection failed")
+        st.markdown(message)
+        st.info("After fixing the secret, press **R** or reboot the app to retry.")
+        st.stop()
+    except ImportError:
+        pass
+    raise RuntimeError(message) from exc
 
 def _run_safe_migrations():
     """Apply safe additive migrations for existing SQLite databases."""
