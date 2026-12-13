@@ -55,12 +55,25 @@ with tab1:
         st.info("No audit log entries yet.")
 
 with tab2:
-    st.subheader("Database Backup")
-    st.write(f"**Database URL:** `{DATABASE_URL}`")
-    st.write(f"**Default DB Path:** `{DEFAULT_DB_PATH}`")
-    st.write(f"**Backup Directory:** `{BACKUP_DIR}`")
+    st.subheader("Database & Backup")
+    import re
+    is_sqlite = DATABASE_URL.startswith("sqlite")
+    masked_url = DATABASE_URL if is_sqlite else re.sub(r"(://[^:/@]+):[^@]*@", r"\1:****@", DATABASE_URL)
+    st.write(f"**Database backend:** {'SQLite (file-based)' if is_sqlite else 'PostgreSQL (external, persistent)'}")
+    st.write(f"**Database URL:** `{masked_url}`")
+    if is_sqlite:
+        st.write(f"**Database file:** `{DEFAULT_DB_PATH}`")
+        st.write(f"**Backup directory:** `{BACKUP_DIR}`")
+        st.warning(
+            "SQLite stores all data in one local file. On Streamlit Community Cloud that file is "
+            "**temporary** — data (including the admin account) is reset when the app sleeps, restarts, "
+            "or redeploys. For live use, set `DATABASE_URL` to a persistent PostgreSQL database "
+            "(see DEPLOYMENT.md)."
+        )
+    else:
+        st.success("Using a persistent external database — data survives app restarts and redeploys.")
 
-    if DATABASE_URL.startswith("sqlite"):
+    if is_sqlite:
         if st.button("Create Backup Now", type="primary"):
             try:
                 BACKUP_DIR.mkdir(parents=True, exist_ok=True)

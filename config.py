@@ -24,7 +24,15 @@ def _get_secret(key: str, default=None):
 def get_database_url() -> str:
     url = _get_secret("DATABASE_URL")
     if url:
-        return str(url)
+        url = str(url).strip()
+        # Some providers (e.g. Heroku/Render) hand out "postgres://" URLs.
+        if url.startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://"):]
+        # Pin the driver explicitly: SQLAlchemy 2.1 defaults to psycopg3,
+        # while this project installs psycopg2-binary.
+        if url.startswith("postgresql://"):
+            url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+        return url
     return f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
 
 APP_NAME = "Academic Project Evaluation Management System"

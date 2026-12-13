@@ -187,10 +187,16 @@ Copy database/evaluation_system.db to a safe location while the app is stopped.
 ## 11. Deployment Notes
 The app runs on Streamlit-compatible hosting.
 
-### Important persistence warning
-**Streamlit Community Cloud does not guarantee persistence of local files across restarts/redeploys.** A local SQLite file may be lost. For production/permanent records:
-- host on a VM/server with persistent disk, or
-- set DATABASE_URL to a managed external database (e.g., PostgreSQL). The SQLAlchemy layer is portable.
+### Live deployment (important)
+**Streamlit Community Cloud does not keep local files across sleeps, restarts, or redeploys.**
+A local SQLite file is recreated empty, so the admin account and all data disappear.
+
+For live use, set `DATABASE_URL` to a persistent PostgreSQL database (Neon, Supabase, etc.).
+The app automatically switches from SQLite to PostgreSQL when this variable is set, and creates
+its tables on first launch.
+
+See **[DEPLOYMENT.md](DEPLOYMENT.md)** for the full step-by-step guide (free PostgreSQL setup,
+Streamlit secrets, private-repo access, and the live checklist).
 
 ### Run locally
 `ash

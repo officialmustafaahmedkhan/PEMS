@@ -4,15 +4,19 @@ from sqlalchemy.orm import sessionmaker, declarative_base, scoped_session
 from config import get_database_url
 
 DATABASE_URL = get_database_url()
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 engine_kwargs = {"pool_pre_ping": True, "future": True}
-if DATABASE_URL.startswith("sqlite"):
+if IS_SQLITE:
     engine_kwargs["connect_args"] = {"check_same_thread": False}
+else:
+    # Recycle connections so long-running cloud apps do not use stale ones.
+    engine_kwargs["pool_recycle"] = 300
 
 engine = create_engine(DATABASE_URL, **engine_kwargs)
 
 # Enforce SQLite foreign keys
-if DATABASE_URL.startswith("sqlite"):
+if IS_SQLITE:
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
@@ -42,8 +46,8 @@ def init_db():
     _run_safe_migrations()
 
 def _run_safe_migrations():
-    """Apply safe additive migrations for existing databases."""
-    if not DATABASE_URL.startswith("sqlite"):
+    """Apply safe additive migrations for existing SQLite databases."""
+    if not IS_SQLITE:
         return
     with engine.begin() as conn:
         # Ensure audit_logs has details column (example of safe migration pattern)
