@@ -65,10 +65,12 @@ def _report_db_failure(exc):
     lines.append(
         "\n**How to fix**\n"
         "1. Open Streamlit Cloud -> your app -> **Settings** -> **Secrets**.\n"
-        "2. Paste a real connection string, e.g. "
-        "`DATABASE_URL = \"postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require\"` "
-        "with your own values (URL-encode `@` in the password as `%40`).\n"
-        "3. Leave `DATABASE_URL` out entirely to fall back to local SQLite "
+        "2. Either paste a full URL:\n"
+        "   `DATABASE_URL = \"postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require\"`\n"
+        "   (URL-encode special characters in the password: `@` -> `%40`, `#` -> `%23`), **or**\n"
+        "   use separate keys so no encoding is needed:\n"
+        "   `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT`.\n"
+        "3. Leave the database settings out entirely to fall back to local SQLite "
         "(data on Streamlit Cloud will be lost on restart).\n"
         "4. **Save**, then **Reboot** the app."
     )

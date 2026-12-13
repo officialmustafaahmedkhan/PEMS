@@ -52,6 +52,32 @@ INSTITUTION_NAME = "Your Institution Name"
 
 4. **Save**, then **Reboot app**.
 
+> **Simpler: skip URL encoding entirely.** Instead of one long URL, you can put the parts in
+> Secrets and the app will assemble them safely (recommended when the password contains
+> `@`, `#`, `!`, `%`):
+>
+> ```toml
+> DB_HOST = "aws-1-ap-southeast-1.pooler.supabase.com"
+> DB_USER = "postgres.abcdefghijklm"
+> DB_PASSWORD = "your real password, special characters allowed"
+> DB_NAME = "postgres"
+> DB_PORT = "5432"
+> ```
+>
+> If `DB_HOST` is set it takes priority over `DATABASE_URL`.
+
+### Supabase specifics
+
+- Use the **Session pooler** host `aws-1-<region>.pooler.supabase.com` (or `aws-0-...`).
+  The direct host `db.<project-ref>.supabase.co` is **IPv6-only** and will not work from
+  Streamlit Cloud.
+- Username must include the project ref: `postgres.<project-ref>`. Plain `postgres` gives
+  `no tenant identifier provided`.
+- Database name is `postgres`.
+- Forgot the password? Supabase → **Project Settings → Database → Reset database password**.
+  Resetting does not delete data.
+
+
 ### 3. First launch
 
 On the first launch against the new database, the app shows **First-Time Administrator Setup**.

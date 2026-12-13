@@ -22,7 +22,30 @@ def _get_secret(key: str, default=None):
         pass
     return os.environ.get(key, default)
 
+def _build_url_from_parts() -> str:
+    """Assemble a PostgreSQL URL from separate secrets so special characters in the
+    password do not need manual percent-encoding."""
+    host = _get_secret("DB_HOST")
+    if not host:
+        return ""
+    from urllib.parse import quote
+
+    user = str(_get_secret("DB_USER", "postgres") or "").strip()
+    password = str(_get_secret("DB_PASSWORD", "") or "")
+    port = str(_get_secret("DB_PORT", "5432") or "5432").strip()
+    name = str(_get_secret("DB_NAME", "postgres") or "postgres").strip().lstrip("/")
+    sslmode = _get_secret("DB_SSLMODE", "require")
+    query = f"?sslmode={sslmode}" if sslmode else ""
+    return (
+        f"postgresql+psycopg2://{quote(user, safe='')}:{quote(password, safe='')}"
+        f"@{str(host).strip()}:{port}/{name}{query}"
+    )
+
+
 def get_database_url() -> str:
+    parts_url = _build_url_from_parts()
+    if parts_url:
+        return parts_url
     url = _get_secret("DATABASE_URL")
     if url:
         url = str(url).strip()
@@ -50,10 +73,19 @@ def database_url_issue(url: str = None) -> str:
     url = url or get_database_url()
     if url.startswith("sqlite"):
         return None
+    if url.count("@") > 1:
+        return (
+            "The database password contains an unencoded \"@\", which breaks the URL. "
+            "Write `@` as `%40` inside DATABASE_URL, or (easier) set "
+            "`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` separately in Secrets."
+        )
     try:
         parsed = urlparse(url)
     except Exception:
-        return "DATABASE_URL is not a valid connection string."
+        return "The database connection string is not a valid URL."
+
+    using_parts = bool(_get_secret("DB_HOST"))
+    where = "the DB_* secrets" if using_parts else "DATABASE_URL"
 
     host = (parsed.hostname or "").lower()
     user = unquote(parsed.username or "").lower()
@@ -62,20 +94,24 @@ def database_url_issue(url: str = None) -> str:
 
     if host in _PLACEHOLDER_HOSTS or not host:
         return (
-            f'DATABASE_URL still uses the placeholder host "{host or "none"}". '
-            "Replace it with the real host from your Neon/Supabase connection string."
+            f'{where.capitalize()} still use the placeholder host "{host or "none"}". '
+            "Put the real host from your Supabase/Neon dashboard, e.g. "
+            "`aws-1-ap-southeast-1.pooler.supabase.com`."
         )
     if user in _PLACEHOLDER_USERS:
         return (
-            f'DATABASE_URL still uses the placeholder username "{user}". '
-            "Replace it with the real database user."
+            f'{where.capitalize()} still use the placeholder username "{user}". '
+            "Use the real database user, e.g. `postgres.<project-ref>` for Supabase."
         )
     if password in _PLACEHOLDER_PASSWORDS or not password:
-        return "DATABASE_URL has a placeholder or missing password. Paste the real database password."
+        return (
+            f'The database password in {where} is placeholder or empty. '
+            "Paste the real database password (reset it in the provider dashboard if forgotten)."
+        )
     if dbname in _PLACEHOLDER_DBS:
         return (
-            f'DATABASE_URL still uses the placeholder database name "{dbname}". '
-            "Replace it with the real database name."
+            f'{where.capitalize()} still use the placeholder database name "{dbname}". '
+            "For Supabase use `postgres`."
         )
     return None
 
