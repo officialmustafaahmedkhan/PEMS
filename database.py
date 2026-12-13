@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import sessionmaker, declarative_base, scoped_session
 from config import get_database_url
 
@@ -39,50 +39,130 @@ def get_db():
     finally:
         db.close()
 
+SCHEMA_LOCK_KEY = 987654321
+
+
 def init_db():
-    # Import models so metadata is populated
-    import models  # noqa: F401
     try:
-        Base.metadata.create_all(bind=engine)
+        _ensure_schema()
         _run_safe_migrations()
     except Exception as exc:  # pragma: no cover - depends on external database
         _report_db_failure(exc)
 
 
+def _ensure_schema():
+    """Create missing tables, tolerating two app instances starting at the same time."""
+    import models  # noqa: F401
+
+    if IS_SQLITE:
+        _create_all_tolerant()
+        return
+    # PostgreSQL: serialize schema creation across containers/reruns with an advisory lock.
+    with engine.connect() as lock_conn:
+        # Fail fast instead of hanging forever if another instance holds the lock.
+        lock_conn.execute(text("SET LOCAL statement_timeout = '45s'"))
+        lock_conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": SCHEMA_LOCK_KEY})
+        try:
+            _create_all_tolerant()
+        finally:
+            lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": SCHEMA_LOCK_KEY})
+            lock_conn.commit()
+
+
+def _create_all_tolerant(retries: int = 3):
+    """Run create_all; ignore "already exists" races and retry with a fresh transaction."""
+    last_error = None
+    for _ in range(retries):
+        try:
+            Base.metadata.create_all(bind=engine)
+            return
+        except Exception as exc:
+            message = str(getattr(exc, "orig", exc)).lower()
+            racing = (
+                "already exists" in message
+                or "duplicate key" in message
+                or "duplicate_table" in message
+            )
+            if not racing:
+                raise
+            last_error = exc
+
+    # If the schema really is complete now, a racing error is harmless.
+    inspector = inspect(engine)
+    missing = [
+        table.name
+        for table in Base.metadata.sorted_tables
+        if not inspector.has_table(table.name)
+    ]
+    if missing:
+        raise last_error
+
+
 def _report_db_failure(exc):
-    """Show an actionable message instead of a raw traceback when the DB is unreachable."""
+    """Show an actionable message instead of a raw traceback when the database is unusable."""
     from config import database_url_issue
 
     issue = database_url_issue()
     raw = str(getattr(exc, "orig", exc)).strip().splitlines()[0][:300]
+    lowered = raw.lower()
+    connection_problem = issue is not None or any(
+        marker in lowered
+        for marker in (
+            "could not translate",
+            "password authentication",
+            "no tenant",
+            "connection refused",
+            "connect",
+            "timeout",
+            "ssl",
+            "terminating connection",
+            "server closed",
+            "role",
+        )
+    )
 
     lines = []
-    if issue:
-        lines.append(f"**{issue}**")
+    if connection_problem:
+        lines.append(
+            f"**{issue}**"
+            if issue
+            else "The app could not connect to the database configured in your secrets."
+        )
+        lines.append(f"\nDetails: `{raw}`")
+        lines.append(
+            "\n**How to fix**\n"
+            "1. Open Streamlit Cloud -> your app -> **Settings** -> **Secrets**.\n"
+            "2. Either paste a full URL:\n"
+            "   `DATABASE_URL = \"postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require\"`\n"
+            "   (URL-encode special characters in the password: `@` -> `%40`, `#` -> `%23`), **or**\n"
+            "   use separate keys so no encoding is needed:\n"
+            "   `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT`.\n"
+            "3. Leave the database settings out entirely to fall back to local SQLite "
+            "(data on Streamlit Cloud will be lost on restart).\n"
+            "4. **Save**, then **Reboot** the app."
+        )
+        title = "Database connection failed"
     else:
-        lines.append("The app could not connect to the database configured in `DATABASE_URL`.")
-    lines.append(f"\nDetails: `{raw}`")
-    lines.append(
-        "\n**How to fix**\n"
-        "1. Open Streamlit Cloud -> your app -> **Settings** -> **Secrets**.\n"
-        "2. Either paste a full URL:\n"
-        "   `DATABASE_URL = \"postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require\"`\n"
-        "   (URL-encode special characters in the password: `@` -> `%40`, `#` -> `%23`), **or**\n"
-        "   use separate keys so no encoding is needed:\n"
-        "   `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT`.\n"
-        "3. Leave the database settings out entirely to fall back to local SQLite "
-        "(data on Streamlit Cloud will be lost on restart).\n"
-        "4. **Save**, then **Reboot** the app."
-    )
+        lines.append(
+            "The database is reachable, but preparing the tables failed. This usually means two "
+            "app instances started at the same time, or a previous attempt stopped halfway."
+        )
+        lines.append(f"\nDetails: `{raw}`")
+        lines.append(
+            "\n**What to do**\n"
+            "1. Reboot the app (or press **R**). It will retry automatically.\n"
+            "2. If the same error returns, open **Manage app -> Logs** and share that line."
+        )
+        title = "Database setup error"
 
     message = "\n".join(lines)
     try:
         import streamlit as st
 
         st.set_page_config(page_title="PEMS - Database error", page_icon="⚠️")
-        st.error("Database connection failed")
+        st.error(title)
         st.markdown(message)
-        st.info("After fixing the secret, press **R** or reboot the app to retry.")
+        st.info("When the problem is fixed, press **R** or reboot the app to retry.")
         st.stop()
     except ImportError:
         pass
