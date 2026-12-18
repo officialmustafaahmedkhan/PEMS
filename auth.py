@@ -1,17 +1,27 @@
 import bcrypt
+from datetime import datetime, timedelta
 import streamlit as st
 from sqlalchemy import select, func
 from database import get_db
-from models import User
+from models import User, LoginAttempt
 from modules.audit_logger import log_action
 
 SESSION_USER_KEY = "auth_user"
+_MAX_FAILED_LOGINS = 5
+_LOCK_MINUTES = 5
+_COMMON_PASSWORDS = {"password", "password1", "12345678", "123456789", "qwerty123", "admin123", "letmein123"}
+
 
 def hash_password(password: str) -> str:
     if not isinstance(password, str) or len(password) < 8:
         raise ValueError("Password must be at least 8 characters long.")
+    if len(password) > 128:
+        raise ValueError("Password is too long.")
+    if password.lower() in _COMMON_PASSWORDS:
+        raise ValueError("This password is too common. Choose a different one.")
     salt = bcrypt.gensalt(rounds=12)
     return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+
 
 def verify_password(password: str, password_hash: str) -> bool:
     try:
@@ -19,16 +29,59 @@ def verify_password(password: str, password_hash: str) -> bool:
     except Exception:
         return False
 
+
+
 def authenticate(email: str, password: str):
+    """Authenticate with DB-backed failed-login throttling and audit logging.
+
+    Failed attempts are stored per email (never the password) and lock the account
+    temporarily after 5 attempts. The message stays generic so accounts cannot be
+    enumerated.
+    """
     email = (email or "").strip().lower()
+    now = datetime.utcnow()
+
     with get_db() as db:
+        attempt = db.execute(
+            select(LoginAttempt).where(LoginAttempt.email == email)
+        ).scalar_one_or_none()
+
+        if attempt and attempt.locked_until and attempt.locked_until > now:
+            minutes = max(1, int((attempt.locked_until - now).total_seconds() // 60) + 1)
+            return None, f"Too many failed attempts. Try again in {minutes} minute(s)."
+
         user = db.execute(select(User).where(func.lower(User.email) == email)).scalar_one_or_none()
-        if not user:
+        inactive = bool(user and not user.is_active)
+        bad_password = not user or not verify_password(password or "", user.password_hash)
+
+        if inactive or bad_password:
+            if attempt is None:
+                attempt = LoginAttempt(email=email, failed_count=0)
+                db.add(attempt)
+            attempt.failed_count = (attempt.failed_count or 0) + 1
+            attempt.last_failed_at = now
+            if attempt.failed_count == 1:
+                attempt.first_failed_at = now
+            if attempt.failed_count >= _MAX_FAILED_LOGINS:
+                attempt.locked_until = now + timedelta(minutes=_LOCK_MINUTES)
+                attempt.failed_count = 0
+            log_action(
+                db,
+                user_id=user.id if user else None,
+                action="login_failed",
+                entity_type="user",
+                entity_id=user.id,
+                details="Failed login attempt (email withheld)",
+            )
+            if inactive:
+                return None, "This account is inactive. Contact the administrator."
+            if attempt.locked_until and attempt.locked_until > now:
+                return None, f"Too many failed attempts. Try again in {_LOCK_MINUTES} minute(s)."
             return None, "Invalid email or password."
-        if not user.is_active:
-            return None, "This account is inactive. Contact the administrator."
-        if not verify_password(password or "", user.password_hash):
-            return None, "Invalid email or password."
+
+        if attempt:
+            db.delete(attempt)
+
         # return plain dict to store in session
         user_data = {
             "id": user.id,

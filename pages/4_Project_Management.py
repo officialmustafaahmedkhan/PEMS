@@ -119,7 +119,7 @@ with tab2:
     doc_file = st.file_uploader("Project Documentation (optional)", type=["pdf","doc","docx","ppt","pptx","zip","png","jpg","jpeg"])
     remove_doc = False
     if edit_project and edit_project.documentation_path:
-        st.caption(f"Current document: {edit_project.documentation_path}")
+        st.caption(f"Current document: {os.path.basename(str(edit_project.documentation_path))}")
         remove_doc = st.checkbox("Remove existing documentation")
 
     if st.button("Save Project", type="primary", disabled=not bool(course_map)):

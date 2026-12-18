@@ -20,23 +20,61 @@ def _sanitize_filename(name: str) -> str:
     cleaned = "".join(keep).strip("._") or "upload"
     return cleaned[:120]
 
+_FILE_SIGNATURES = {
+    ".pdf": (b"%PDF",),
+    ".zip": (b"PK\x03\x04",),
+    ".doc": (b"\xd0\xcf\x11\xe0",),
+    ".ppt": (b"\xd0\xcf\x11\xe0",),
+    ".docx": (b"PK\x03\x04",),
+    ".pptx": (b"PK\x03\x04",),
+    ".png": (b"\x89PNG",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+}
+
+
+def _has_valid_signature(data: bytes, ext: str) -> bool:
+    """Reject renamed/malformed files: extension alone is not enough."""
+    signatures = _FILE_SIGNATURES.get(ext)
+    if not signatures:
+        return False
+    head = bytes(data[:8])
+    return any(head.startswith(sig) for sig in signatures)
+
+
 def save_uploaded_document(uploaded_file) -> str:
+    """Save an uploaded document and return only its storage key (never a server path)."""
     if uploaded_file is None:
         return None
     name = uploaded_file.name
     ext = os.path.splitext(name)[1].lower()
     if ext not in ALLOWED_UPLOAD_EXTENSIONS:
         raise ValueError(f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(ALLOWED_UPLOAD_EXTENSIONS))}")
-    data = uploaded_file.getbuffer()
+    data = bytes(uploaded_file.getbuffer())
     size_mb = len(data) / (1024 * 1024)
     if size_mb > MAX_UPLOAD_MB:
         raise ValueError(f"File too large ({size_mb:.1f} MB). Maximum is {MAX_UPLOAD_MB} MB.")
+    if not _has_valid_signature(data, ext):
+        raise ValueError("The file content does not match its extension. Upload a valid document.")
     ts = datetime.utcnow().strftime("%Y%m%d%H%M%S%f")
     safe = _sanitize_filename(name)
-    dest = UPLOAD_DIR / f"{ts}_{safe}"
-    with open(dest, "wb") as f:
+    key = f"{ts}_{safe}"
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    with open(UPLOAD_DIR / key, "wb") as f:
         f.write(data)
-    return str(dest)
+    return key
+
+
+def delete_uploaded_document(storage_key: str):
+    """Best-effort cleanup so removed documents do not accumulate on disk."""
+    if not storage_key:
+        return
+    try:
+        target = (UPLOAD_DIR / os.path.basename(str(storage_key))).resolve()
+        if UPLOAD_DIR.resolve() in target.parents:
+            target.unlink(missing_ok=True)
+    except Exception:
+        pass
 
 def list_projects(course_id=None):
     with get_db() as db:
@@ -108,6 +146,7 @@ def update_project(project_id: int, data: dict, student_ids: list[int], evaluato
         project = db.get(Project, project_id)
         if not project:
             raise ValueError("Project not found.")
+        old_document = project.documentation_path
         title = (data.get("project_title") or "").strip()
         course_id = data.get("course_id")
         if not title:
@@ -135,6 +174,8 @@ def update_project(project_id: int, data: dict, student_ids: list[int], evaluato
             project.documentation_path = save_uploaded_document(documentation_file)
         elif remove_document:
             project.documentation_path = None
+        if project.documentation_path != old_document:
+            delete_uploaded_document(old_document)
 
         # update students
         existing_students = {ps.student_id for ps in db.execute(select(ProjectStudent).where(ProjectStudent.project_id == project_id)).scalars().all()}
@@ -174,6 +215,7 @@ def delete_project(project_id: int, actor_user_id: int):
         if eval_count > 0:
             raise ValueError("Cannot delete a project that has evaluation records. Keep it for audit/history.")
         db.delete(project)
+        delete_uploaded_document(project.documentation_path)
         log_action(db, user_id=actor_user_id, action="delete_project", entity_type="project", entity_id=project_id, details="Project deleted")
         return True
 

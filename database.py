@@ -102,8 +102,13 @@ def _report_db_failure(exc):
     """Show an actionable message instead of a raw traceback when the database is unusable."""
     from config import database_url_issue
 
+    import re
+
     issue = database_url_issue()
     raw = str(getattr(exc, "orig", exc)).strip().splitlines()[0][:300]
+    # Never echo credentials if a driver includes the DSN in its error text.
+    raw = re.sub(r"(?i)(password\s*=\s*)[^\s;]+", r"\1****", raw)
+    raw = re.sub(r"://[^:/@\s]+:[^@/\s]+@", "://****:****@", raw)
     lowered = raw.lower()
     connection_problem = issue is not None or any(
         marker in lowered

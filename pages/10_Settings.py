@@ -19,6 +19,19 @@ from config import BACKUP_DIR, DEFAULT_DB_PATH, APP_NAME, INSTITUTION_NAME
 init_db()
 page_setup("Settings & Audit Logs", icon="⚙️")
 user = require_role("Administrator")
+
+
+def _log_backup_download():
+    with get_db() as db:
+        log_action(
+            db,
+            user_id=user["id"],
+            action="backup_download",
+            entity_type="database",
+            details="Administrator downloaded a database backup (contains password hashes)",
+        )
+
+
 render_sidebar()
 
 top_header("Settings & Audit Logs", "Review system activity and manage database backups.")
@@ -58,12 +71,14 @@ with tab2:
     st.subheader("Database & Backup")
     import re
     is_sqlite = DATABASE_URL.startswith("sqlite")
-    masked_url = DATABASE_URL if is_sqlite else re.sub(r"(://[^:/@]+):[^@]*@", r"\1:****@", DATABASE_URL)
+    # Never display credentials or absolute server paths in the UI.
+    masked_url = "SQLite (local file)" if is_sqlite else re.sub(
+        r"(://)[^:/@]+:[^@]*@", r"\1****:****@", DATABASE_URL
+    )
     st.write(f"**Database backend:** {'SQLite (file-based)' if is_sqlite else 'PostgreSQL (external, persistent)'}")
-    st.write(f"**Database URL:** `{masked_url}`")
+    st.write(f"**Connection:** `{masked_url}`")
     if is_sqlite:
-        st.write(f"**Database file:** `{DEFAULT_DB_PATH}`")
-        st.write(f"**Backup directory:** `{BACKUP_DIR}`")
+        st.caption("Local database file and backup location are hidden for security.")
         st.warning(
             "SQLite stores all data in one local file. On Streamlit Community Cloud that file is "
             "**temporary** — data (including the admin account) is reset when the app sleeps, restarts, "
@@ -89,9 +104,17 @@ with tab2:
                 with get_db() as db:
                     log_action(db, user_id=user["id"], action="database_backup", entity_type="database", entity_id=None,
                                details=f"Backup created: {backup_path.name}")
-                st.success(f"Backup created: {backup_path}")
+                st.success(f"Backup created: {backup_path.name}")
+                st.caption("Backup files contain password hashes. Store them securely and delete old copies.")
                 with open(backup_path, "rb") as f:
-                    st.download_button("Download Backup File", data=f.read(), file_name=backup_path.name, mime="application/octet-stream")
+                    st.download_button(
+                        "Download Backup File",
+                        data=f.read(),
+                        file_name=backup_path.name,
+                        mime="application/octet-stream",
+                        on_click=_log_backup_download,
+                        use_container_width=True,
+                    )
             except Exception as e:
                 st.error(f"Backup failed: {e}")
     else:

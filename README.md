@@ -208,5 +208,8 @@ streamlit run app.py
 - Role-based access is enforced on each page.
 - Evaluators can only access their assigned projects.
 - Evaluation scores are calculated server-side.
-- Audit logs record key actions.
+- Audit logs record key actions, including failed logins and backup downloads.
+- Failed logins are throttled (5 attempts -> 5-minute lockout) and recorded in the database.
+- Uploaded documents are content-checked and stored under randomized keys; server paths are not exposed.
 - Configure secrets via environment variables or .streamlit/secrets.toml (do not commit secrets).
+- See **[SECURITY.md](SECURITY.md)** for the deployment hardening checklist and known limits.

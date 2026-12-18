@@ -142,6 +142,17 @@ class EvaluationScore(Base):
 
     __table_args__ = (UniqueConstraint("evaluation_id", "criterion_id", name="uq_eval_criterion"),)
 
+class LoginAttempt(Base):
+    """DB-backed failed-login counter used for temporary account lockout."""
+    __tablename__ = "login_attempts"
+    id = Column(Integer, primary_key=True)
+    email = Column(String(200), nullable=False, unique=True, index=True)
+    failed_count = Column(Integer, default=0, nullable=False)
+    first_failed_at = Column(DateTime, nullable=True)
+    last_failed_at = Column(DateTime, nullable=True)
+    locked_until = Column(DateTime, nullable=True)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     id = Column(Integer, primary_key=True)

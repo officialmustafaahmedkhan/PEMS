@@ -79,7 +79,7 @@ if not has_any_admin():
         email = st.text_input("Email *")
         department = st.text_input("Department")
         designation = st.text_input("Designation")
-        password = st.text_input("Password *", type="password", help="Minimum 8 characters.")
+        password = st.text_input("Password *", type="password", help="Minimum 8 characters. Avoid common passwords.")
         confirm = st.text_input("Confirm Password *", type="password")
         submitted = st.form_submit_button("Create Administrator Account", type="primary")
     if submitted:

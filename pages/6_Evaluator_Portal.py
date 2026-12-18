@@ -136,7 +136,7 @@ with info2:
 st.write(f"**Description:** {project.project_description or '-'}")
 
 st.markdown("### Evaluation Matrix (Per Member)")
-st.caption("Rate each criterion for each group member. Points are calculated automatically.")
+st.caption("Select one member at a time — this keeps the rating form usable on phones.")
 
 # Load existing evaluations per member
 existing_by_student = {}
@@ -146,107 +146,114 @@ with get_db() as db:
         if ev:
             existing_by_student[m.id] = ev
 
-# Build matrix inputs
-member_ratings = {m.id: {} for m in members}
-member_comments = {m.id: {} for m in members}
+# One member at a time instead of a wide matrix: columns scale with group size,
+# which is unusable on a phone and loses the header/row alignment when wrapped.
+member_options = {m.student_name: m.id for m in members}
+selected_name = st.selectbox("Group member to evaluate", list(member_options), key=f"eval_member_{project_id}")
+member = next(m for m in members if m.id == member_options[selected_name])
+current_eval = existing_by_student.get(member.id)
+locked = bool(current_eval and current_eval.status == "Submitted")
 
-# Header row
-header_cols = st.columns([2] + [1.2]*len(members))
-header_cols[0].markdown("**Criteria (Max Points)**")
-for i, m in enumerate(members):
-    ev = existing_by_student.get(m.id)
-    status_txt = f" ({ev.status})" if ev else " (Not Started)"
-    header_cols[i+1].markdown(f"**{m.student_name}**{status_txt}")
+status_label = current_eval.status if current_eval else "Not Started"
+st.caption(f"**{member.student_name}** — status: {status_label}")
+if locked:
+    st.warning("This evaluation is submitted and locked. Contact the administrator to reopen it.")
 
+# Ratings: at most two columns per row, with visible criterion names.
+member_ratings = {}
 for c in criteria_rows:
     cid = c["id"]
-    cols = st.columns([2] + [1.2]*len(members))
-    cols[0].markdown(f"**{c['criterion_name']}**  \n<span style='color:#64748B;font-size:0.85rem'>Max: {float(c['maximum_points']):.2f} pts</span>", unsafe_allow_html=True)
-    for i, m in enumerate(members):
-        ev = existing_by_student.get(m.id)
-        default_rating = None
-        if ev:
-            for s in ev.scores:
-                if s.criterion_id == cid:
-                    default_rating = s.selected_rating
-                    break
-        options = ["-- Select --"] + RATING_OPTIONS
-        default_index = options.index(default_rating) if default_rating in options else 0
-        locked = bool(ev and ev.status == "Submitted")
-        rating = cols[i+1].selectbox(
-            f"{c['criterion_name']} - {m.student_name}",
+    default_rating = None
+    if current_eval:
+        for score in current_eval.scores:
+            if score.criterion_id == cid:
+                default_rating = score.selected_rating
+                break
+    options = ["-- Select --"] + RATING_OPTIONS
+    default_index = options.index(default_rating) if default_rating in options else 0
+    label_col, rating_col = st.columns([3, 2])
+    with label_col:
+        st.markdown(
+            f"**{c['criterion_name']}**  \n"
+            f"<span style='color:#64748B;font-size:0.85rem'>Max: {float(c['maximum_points']):.2f} pts</span>",
+            unsafe_allow_html=True,
+        )
+    with rating_col:
+        rating = st.selectbox(
+            f"Rating for {c['criterion_name']}",
             options=options,
             index=default_index,
-            key=f"r_{project_id}_{cid}_{m.id}_{user['id']}",
+            key=f"r_{project_id}_{cid}_{member.id}_{user['id']}",
             disabled=locked,
             label_visibility="collapsed",
         )
-        member_ratings[m.id][cid] = None if rating == "-- Select --" else rating
+    member_ratings[cid] = None if rating == "-- Select --" else rating
 
 st.divider()
-st.markdown("### Score Summary (Per Member)")
-summary_cols = st.columns(len(members))
-for i, m in enumerate(members):
-    total_awarded = 0.0
-    total_max = 0.0
-    rows_sum = []
-    for c in criteria_rows:
-        rating = member_ratings[m.id].get(c["id"])
-        awarded = calculate_awarded_points(c["maximum_points"], rating) if rating else 0.0
-        total_awarded += awarded
-        total_max += float(c["maximum_points"])
-        rows_sum.append({"Criterion": c["criterion_name"], "Rating": rating or "-", "Awarded": f"{awarded:.2f}", "Max": f"{float(c['maximum_points']):.2f}"})
-    total_awarded = _round2(total_awarded)
-    total_max = _round2(total_max)
-    pct = _round2((total_awarded/total_max)*100) if total_max else 0.0
-    with summary_cols[i]:
-        st.markdown(f"**{m.student_name}**")
-        st.dataframe(pd.DataFrame(rows_sum), use_container_width=True, hide_index=True, height=320)
-        st.markdown(f"**Total: {total_awarded:.2f} / {total_max:.2f}**  \nPercentage: {pct:.2f}%")
+st.markdown(f"### Score Summary — {member.student_name}")
+total_awarded = 0.0
+total_max = 0.0
+summary_rows = []
+for c in criteria_rows:
+    rating = member_ratings.get(c["id"])
+    awarded = calculate_awarded_points(c["maximum_points"], rating) if rating else 0.0
+    total_awarded += awarded
+    total_max += float(c["maximum_points"])
+    summary_rows.append({
+        "Criterion": c["criterion_name"],
+        "Rating": rating or "-",
+        "Awarded": f"{awarded:.2f}",
+        "Max": f"{float(c['maximum_points']):.2f}",
+    })
+total_awarded = _round2(total_awarded)
+total_max = _round2(total_max)
+pct = _round2((total_awarded / total_max) * 100) if total_max else 0.0
+st.dataframe(
+    pd.DataFrame(summary_rows),
+    use_container_width=True,
+    hide_index=True,
+    column_config={
+        "Criterion": st.column_config.TextColumn(width="large"),
+        "Rating": st.column_config.TextColumn(width="medium"),
+        "Awarded": st.column_config.TextColumn(width="small"),
+        "Max": st.column_config.TextColumn(width="small"),
+    },
+)
+st.markdown(f"**Total: {total_awarded:.2f} / {total_max:.2f}**  \nPercentage: {pct:.2f}%")
 
 st.divider()
-st.markdown("### Overall Feedback (Per Member)")
-fb_cols = st.columns(len(members))
-member_feedback = {}
-for i, m in enumerate(members):
-    ev = existing_by_student.get(m.id)
-    locked = bool(ev and ev.status == "Submitted")
-    with fb_cols[i]:
-        st.markdown(f"**{m.student_name}** {'(Locked)' if locked else ''}")
-        overall = st.text_area("Overall Comments", value=(ev.overall_comments or "") if ev else "", key=f"overall_{project_id}_{m.id}", disabled=locked)
-        strengths = st.text_area("Strengths", value=(ev.strengths or "") if ev else "", key=f"strengths_{project_id}_{m.id}", disabled=locked)
-        areas = st.text_area("Areas for Improvement", value=(ev.areas_for_improvement or "") if ev else "", key=f"areas_{project_id}_{m.id}", disabled=locked)
-        reco = st.text_area("Recommendations", value=(ev.recommendations or "") if ev else "", key=f"reco_{project_id}_{m.id}", disabled=locked)
-        member_feedback[m.id] = {
-            "overall_comments": overall,
-            "strengths": strengths,
-            "areas_for_improvement": areas,
-            "recommendations": reco,
-        }
+st.markdown(f"### Overall Feedback — {member.student_name}")
+overall = st.text_area("Overall Comments", value=(current_eval.overall_comments or "") if current_eval else "", key=f"overall_{project_id}_{member.id}", disabled=locked)
+strengths = st.text_area("Strengths", value=(current_eval.strengths or "") if current_eval else "", key=f"strengths_{project_id}_{member.id}", disabled=locked)
+areas = st.text_area("Areas for Improvement", value=(current_eval.areas_for_improvement or "") if current_eval else "", key=f"areas_{project_id}_{member.id}", disabled=locked)
+reco = st.text_area("Recommendations", value=(current_eval.recommendations or "") if current_eval else "", key=f"reco_{project_id}_{member.id}", disabled=locked)
+member_feedback = {
+    "overall_comments": overall,
+    "strengths": strengths,
+    "areas_for_improvement": areas,
+    "recommendations": reco,
+}
 
 st.divider()
 st.markdown("### Actions")
-action_cols = st.columns(len(members))
-for i, m in enumerate(members):
-    ev = existing_by_student.get(m.id)
-    locked = bool(ev and ev.status == "Submitted")
-    with action_cols[i]:
-        st.markdown(f"**{m.student_name}**")
-        if locked:
-            st.success("Submitted (locked)")
-            continue
-        if st.button(f"Save Draft - {m.student_name}", key=f"draft_{project_id}_{m.id}", use_container_width=True):
+if locked:
+    st.success("Submitted (locked)")
+else:
+    save_col, submit_col = st.columns(2)
+    with save_col:
+        if st.button("Save Draft", key=f"draft_{project_id}_{member.id}", use_container_width=True):
             try:
-                save_draft(project_id, user["id"], member_ratings[m.id], {}, member_feedback[m.id], user["id"], student_id=m.id)
-                st.success(f"Draft saved for {m.student_name}.")
+                save_draft(project_id, user["id"], member_ratings, {}, member_feedback, user["id"], student_id=member.id)
+                st.success(f"Draft saved for {member.student_name}.")
                 st.rerun()
             except Exception as e:
                 st.error(str(e))
-        confirm = st.checkbox(f"Confirm final submission ({m.student_name})", key=f"confirm_{project_id}_{m.id}")
-        if st.button(f"Submit Final - {m.student_name}", key=f"submit_{project_id}_{m.id}", type="primary", use_container_width=True, disabled=not confirm):
+    with submit_col:
+        confirm = st.checkbox("Confirm final submission", key=f"confirm_{project_id}_{member.id}")
+        if st.button("Submit Final", key=f"submit_{project_id}_{member.id}", type="primary", use_container_width=True, disabled=not confirm):
             try:
-                _, total = submit_evaluation(project_id, user["id"], member_ratings[m.id], {}, member_feedback[m.id], user["id"], student_id=m.id)
-                st.success(f"Submitted for {m.student_name}. Score: {total:.2f}/{TOTAL_MARKS:.2f}")
+                _, total = submit_evaluation(project_id, user["id"], member_ratings, {}, member_feedback, user["id"], student_id=member.id)
+                st.success(f"Submitted for {member.student_name}. Score: {total:.2f}/{TOTAL_MARKS:.2f}")
                 st.rerun()
             except Exception as e:
                 st.error(str(e))
